@@ -18,6 +18,8 @@ eggs/
 .eggs/
 lib/
 lib64/
+!ios_app/lib/
+!ios_app/lib/**
 parts/
 sdist/
 var/
