@@ -38,7 +38,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .seg input:fo
 .seg span { display: block; padding: 10px 14px; text-align: center; background: var(--surface) }
 .seg label + label span { border-left: 1px solid var(--line) }
 .seg input:checked + span { background: var(--accent); color: var(--surface); font-weight: 600 }
-.results { display: grid; grid-template-columns: 1fr 1fr; gap: 16px }
+.results { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px }
+@media (max-width: 760px) { .results { grid-template-columns: 1fr 1fr } }
+.big .v { overflow-wrap: anywhere }
 .big { background: var(--accent-soft); border-radius: 8px; padding: 16px }
 .big .v { font: 500 2rem/1.1 var(--mono); font-variant-numeric: tabular-nums; color: var(--accent) }
 .big .p { font: .9rem var(--mono); color: var(--muted); margin-top: 4px }
@@ -73,7 +75,11 @@ details summary { cursor: pointer; font-family: var(--display); font-weight: 600
       <div><label for="x">Classe</label>
         <select id="x"><option value="0.1">X(0,1)</option><option value="0.2">X(0,2)</option><option value="0.5">X(0,5)</option>
           <option value="1" selected>X(1)</option><option value="2">X(2)</option><option value="5">X(5)</option><option value="10">X(10)</option></select></div>
+      <div><label for="e">Échelon de vérification e (g)</label><input id="e" type="number" min="0.0001" step="any" value="0.5"></div>
+      <div><label for="cl">Classe d'exactitude</label>
+        <select id="cl"><option value="0">XI</option><option value="1">XII</option><option value="2" selected>XIII</option><option value="3">XIIII</option></select></div>
     </div>
+    <p class="note" id="e-warn" hidden></p>
     <div><span class="lbl">Type de contrôle</span>
       <div class="seg" role="radiogroup">
         <label><input type="radio" name="ctl" id="ctl-ini" value="initiale" checked><span>Vérification initiale (MID)</span></label>
@@ -87,6 +93,7 @@ details summary { cursor: pointer; font-family: var(--display); font-weight: 600
     <div class="results">
       <div class="big"><span class="lbl">Écart max. de chaque pesée / moyenne</span><div class="v" id="r-ecart">—</div><div class="p" id="r-ecart-p"></div></div>
       <div class="big"><span class="lbl">Écart-type max. toléré</span><div class="v" id="r-sigma">—</div><div class="p" id="r-sigma-p"></div></div>
+      <div class="big"><span class="lbl">EMT sur l'erreur moyenne</span><div class="v" id="r-moy">—</div><div class="p" id="r-moy-p"></div></div>
     </div>
     <p class="rule" id="r-regle"></p>
   </section>
@@ -94,6 +101,7 @@ details summary { cursor: pointer; font-family: var(--display); font-weight: 600
   <section class="panel">
     <h2>Essai sur une série de pesées</h2>
     <p class="note">Collez les masses nettes relevées (g), séparées par des espaces, des retours à la ligne ou des points-virgules. Les valeurs préremplies sont un exemple.</p>
+    <div style="max-width:320px"><label for="ref">Masse de référence de l'objet d'essai (g)</label><input id="ref" type="number" min="0" step="any" value="500"></div>
     <div><label for="pesees">Pesées (g)</label>
       <textarea id="pesees">501.2 499.8 500.4 502.1 498.9 500.6 501.5 499.3 500.0 500.9 499.6 501.8 500.2 498.7 500.5 501.1 499.9 500.3 500.8 499.4</textarea></div>
     <div class="stats" id="stats"></div>
@@ -105,6 +113,8 @@ details summary { cursor: pointer; font-family: var(--display); font-weight: 600
       <summary>Tableaux de référence – classe X(1)</summary>
       <p class="note" style="margin-top:10px">Pour la classe X(x), multiplier les valeurs par x. La ligne surlignée correspond à la quantité saisie.</p>
       <div class="tables" id="tables" style="margin-top:12px"></div>
+      <p class="note" style="margin-top:16px">EMT sur l'erreur moyenne selon la classe d'exactitude (m exprimée en nombre d'échelons e). En vérification périodique, les valeurs sont doublées.</p>
+      <div class="scroll" id="table-moy" style="margin-top:8px"></div>
     </details>
   </section>
 
@@ -119,6 +129,11 @@ const T = {
   ecart:  { initiale: [7.2,3.6,3.6,7.2,2.4,12,1.2,120,0.8], periodique: [9,4.5,4.5,9,3,15,1.5,150,1] },
   sigma:  { initiale: [0.48,0.24,0.24,0.48,0.16,0.8,0.08,8,0.053], periodique: [0.6,0.3,0.3,0.6,0.2,1.0,0.1,10,0.067] }
 };
+// EMT sur l'erreur moyenne, en e : bornes supérieures (en e) des tranches ±0,5e / ±1e / ±1,5e, par classe d'exactitude
+const CL = ["XI", "XII", "XIII", "XIIII"];
+const MOY = [[50000, 200000, INF], [5000, 20000, 100000], [500, 2000, 10000], [50, 200, 1000]];
+const MOY_E = [0.5, 1, 1.5];
+const MIN_E = [50000, 5000, 500, 50]; // borne indicative, voir texte
 const LIB = { initiale: "Vérification initiale (MID)", periodique: "Vérification périodique" };
 const $ = id => document.getElementById(id);
 const fr = (v, d = 4) => Number(v.toPrecision(d)).toLocaleString("fr-FR", { maximumFractionDigits: 6 });
@@ -131,23 +146,53 @@ function emt(kind, ctl, m, x) {
   return { i, g, regle };
 }
 
+function emtMoy(ctl, m, ech, cl) {
+  const n = m / ech, lim = MOY[cl];
+  const j = lim.findIndex(b => n <= b);
+  if (j < 0) return { n, j, g: NaN };
+  const k = ctl === "periodique" ? 2 : 1;
+  return { n, j, ne: MOY_E[j] * k, g: MOY_E[j] * k * ech };
+}
+
+function isEchelonValide(ech) {
+  const p = Math.pow(10, Math.floor(Math.log10(ech) + 1e-9)), r = Math.round(ech / p * 1e6) / 1e6;
+  return [1, 2, 5].includes(r);
+}
+
 function render() {
   const m = parseFloat($("m").value), x = parseFloat($("x").value);
+  const ech = parseFloat($("e").value), cl = parseInt($("cl").value, 10);
   const ctl = document.querySelector('input[name=ctl]:checked').value;
-  if (!(m > 0)) { $("r-ecart").textContent = "—"; $("r-sigma").textContent = "—"; $("r-regle").textContent = "Saisissez une quantité nominale supérieure à 0 g."; return; }
-  const e = emt("ecart", ctl, m, x), s = emt("sigma", ctl, m, x);
+  if (!(m > 0) || !(ech > 0)) { $("r-ecart").textContent = "—"; $("r-sigma").textContent = "—"; $("r-moy").textContent = "—"; $("r-regle").textContent = "Saisissez une quantité nominale et un échelon supérieurs à 0 g."; return; }
+  const e = emt("ecart", ctl, m, x), s = emt("sigma", ctl, m, x), mo = emtMoy(ctl, m, ech, cl);
+  const warn = [];
+  if (!isEchelonValide(ech)) warn.push(`L'échelon doit être de la forme 1, 2 ou 5 × 10^k g (${fr(ech)} g ne l'est pas).`);
+  if (mo.j < 0) warn.push(`${fr(mo.n)} e dépasse la dernière tranche de la classe ${CL[cl]} (${fr(MOY[cl][2])} e) : choisissez un échelon plus grand ou une autre classe.`);
+  if (s.g < ech) warn.push(`L'écart-type toléré (${fr(s.g)} g) est inférieur à l'échelon : l'instrument est probablement trop peu résolu pour cette classe X(x).`);
+  $("e-warn").hidden = !warn.length; $("e-warn").textContent = warn.join(" ");
+  if (mo.j < 0) { $("r-moy").textContent = "—"; $("r-moy-p").textContent = "hors tableau"; }
+  else { $("r-moy").textContent = `± ${fr(mo.g)} g`; $("r-moy-p").textContent = `± ${fr(mo.ne)} e · m = ${fr(mo.n)} e`; }
   const [a, b] = B[e.i];
   $("titre-res").textContent = `Résultats — ${fr(m)} g, X(${fr(x)}), ${LIB[ctl]}`;
   $("r-ecart").textContent = `± ${fr(e.g)} g`;
   $("r-ecart-p").textContent = `${fr(e.g / m * 100, 3)} % de la quantité nominale`;
   $("r-sigma").textContent = `${fr(s.g)} g`;
   $("r-sigma-p").textContent = `${fr(s.g / m * 100, 3)} % de la quantité nominale`;
-  $("r-regle").textContent = `Tranche ${fr(a)} g < m ≤ ${b === INF ? "∞" : fr(b) + " g"} · écart : ${e.regle} · écart-type : ${s.regle}`;
-  essai(e.g, s.g);
+  $("r-regle").textContent = `Tranche ${fr(a)} g < m ≤ ${b === INF ? "∞" : fr(b) + " g"} · écart : ${e.regle} · écart-type : ${s.regle} · moyenne : classe ${CL[cl]}, e = ${fr(ech)} g`;
+  essai(e.g, s.g, mo.g);
   tables(e.i);
+  tableMoy(cl, mo.j);
 }
 
-function essai(emtE, emtS) {
+function tableMoy(cl, hit) {
+  const rows = MOY_E.map((v, j) => {
+    const a = j === 0 ? 0 : MOY[cl][j - 1], b = MOY[cl][j];
+    return `<tr class="${j === hit ? "hit" : ""}"><td>${fr(a)} &lt; m ≤ ${b === INF ? "∞" : fr(b)}</td><td>± ${fr(v)} e</td><td>± ${fr(v * 2)} e</td></tr>`;
+  }).join("");
+  $("table-moy").innerHTML = `<span class="lbl">Classe ${CL[cl]}</span><table><thead><tr><th>m (en e)</th><th>Initiale</th><th>Périodique</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function essai(emtE, emtS, emtM) {
   const vals = $("pesees").value.replace(/,/g, ".").split(/[\s;]+/).map(Number).filter(v => v > 0 && isFinite(v));
   const st = $("stats"), vd = $("verdict");
   if (vals.length < 2) { st.innerHTML = '<p class="note">Saisissez au moins 2 pesées.</p>'; vd.hidden = true; return; }
@@ -155,18 +200,27 @@ function essai(emtE, emtS) {
   const sd = Math.sqrt(vals.reduce((a, v) => a + (v - moy) ** 2, 0) / (n - 1));
   const maxDev = Math.max(...vals.map(v => Math.abs(v - moy)));
   const hors = vals.filter(v => Math.abs(v - moy) > emtE).length;
+  const ref = parseFloat($("ref").value), errM = moy - ref;
+  const hasM = ref > 0 && isFinite(emtM);
+  const okM = !hasM || Math.abs(errM) <= emtM + 1e-12;
   const okE = hors === 0, okS = sd <= emtS;
   const pill = ok => `<span class="pill ${ok ? "ok" : "ko"}">${ok ? "Conforme" : "Non conforme"}</span>`;
   st.innerHTML = `
     <div class="stat"><span class="lbl">Nombre</span><span class="v">${n}</span></div>
     <div class="stat"><span class="lbl">Moyenne</span><span class="v">${fr(moy, 6)} g</span></div>
     <div class="stat"><span class="lbl">Écart max. / moyenne</span><span class="v">${fr(maxDev)} g</span>${pill(okE)}</div>
-    <div class="stat"><span class="lbl">Écart-type (n−1)</span><span class="v">${fr(sd)} g</span>${pill(okS)}</div>`;
+    <div class="stat"><span class="lbl">Écart-type (n−1)</span><span class="v">${fr(sd)} g</span>${pill(okS)}</div>
+    <div class="stat"><span class="lbl">Erreur moyenne</span><span class="v">${hasM ? (errM >= 0 ? "+" : "−") + fr(Math.abs(errM)) + " g" : "—"}</span>${hasM ? pill(okM) : '<span class="note">référence ou EMT manquant</span>'}</div>`;
+  const ok = okE && okS && okM;
   vd.hidden = false;
-  vd.className = "verdict " + (okE && okS ? "ok" : "ko");
-  vd.textContent = okE && okS
-    ? `Série conforme : toutes les pesées sont à ± ${fr(emtE)} g de la moyenne et l'écart-type est ≤ ${fr(emtS)} g.`
-    : `Série non conforme : ${hors} pesée(s) hors ± ${fr(emtE)} g${okS ? "" : `, écart-type ${fr(sd)} g > ${fr(emtS)} g`}.`;
+  vd.className = "verdict " + (ok ? "ok" : "ko");
+  const pb = [];
+  if (!okE) pb.push(`${hors} pesée(s) hors ± ${fr(emtE)} g`);
+  if (!okS) pb.push(`écart-type ${fr(sd)} g > ${fr(emtS)} g`);
+  if (!okM) pb.push(`erreur moyenne ${fr(Math.abs(errM))} g > ${fr(emtM)} g`);
+  vd.textContent = ok
+    ? `Série conforme : pesées à ± ${fr(emtE)} g de la moyenne, écart-type ≤ ${fr(emtS)} g${hasM ? `, erreur moyenne ≤ ± ${fr(emtM)} g` : ""}.`
+    : `Série non conforme : ${pb.join(", ")}.`;
 }
 
 function tables(hit) {
@@ -178,7 +232,7 @@ function tables(hit) {
   $("tables").innerHTML = mk("ecart", "Écart max. / moyenne") + mk("sigma", "Écart-type max.");
 }
 
-["m", "x", "pesees", "ctl-ini", "ctl-per"].forEach(id => $(id).addEventListener("input", render));
+["m", "x", "e", "cl", "ref", "pesees", "ctl-ini", "ctl-per"].forEach(id => $(id).addEventListener("input", render));
 ["ctl-ini", "ctl-per"].forEach(id => $(id).addEventListener("change", render));
 render();
 </script>
