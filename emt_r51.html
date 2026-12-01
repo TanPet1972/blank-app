@@ -1,0 +1,184 @@
+<title>Calculateur EMT R51</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout : outil sur une colonne — saisie, puis résultats, puis essai sur pesées réelles, puis tableaux de référence */
+:root {
+  --bg: #f3f5f6; --surface: #ffffff; --fg: #17222b; --muted: #5a6872; --line: #d5dde2;
+  --accent: #0b6e7a; --accent-soft: #e0f0f2; --ok: #1d7a3e; --ok-soft: #e3f3e8; --ko: #b3261e; --ko-soft: #fbe7e5;
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f161b; --surface: #172129; --fg: #e4eaee; --muted: #93a2ac; --line: #2a3a45;
+  --accent: #4fc0cc; --accent-soft: #15343a; --ok: #6fd391; --ok-soft: #143222; --ko: #f28b82; --ko-soft: #3a1a18; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0f161b; --surface: #172129; --fg: #e4eaee; --muted: #93a2ac; --line: #2a3a45;
+  --accent: #4fc0cc; --accent-soft: #15343a; --ok: #6fd391; --ok-soft: #143222; --ko: #f28b82; --ko-soft: #3a1a18; color-scheme: dark }
+* { box-sizing: border-box }
+body { background: var(--bg); color: var(--fg); font: 15px/1.55 var(--body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 28px 48px }
+main { max-width: 860px; margin: 0 auto; display: grid; gap: 22px }
+h1, h2 { font-family: var(--display); text-wrap: balance; margin: 0 }
+h1 { font-size: 1.75rem; font-weight: 600 }
+h2 { font-size: 1.1rem; font-weight: 600 }
+.sub { color: var(--muted); margin: 4px 0 0 }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px; display: grid; gap: 16px; min-width: 0 }
+.inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 16px }
+@media (max-width: 560px) { .inputs, .results { grid-template-columns: 1fr !important } }
+label, .lbl { font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; display: block; margin-bottom: 6px }
+input[type=number], select, textarea { width: 100%; font: 500 1.05rem var(--mono); color: var(--fg); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 6px; padding: 9px 11px }
+textarea { font-size: .9rem; min-height: 96px; resize: vertical }
+input:focus-visible, select:focus-visible, textarea:focus-visible, .seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px }
+.seg { display: flex; flex-wrap: wrap; gap: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden }
+.seg label { flex: 1 1 220px; margin: 0; text-transform: none; letter-spacing: 0; font-size: .92rem; font-weight: 500; color: var(--fg); cursor: pointer }
+.seg input { position: absolute; opacity: 0 }
+.seg span { display: block; padding: 10px 14px; text-align: center; background: var(--surface) }
+.seg label + label span { border-left: 1px solid var(--line) }
+.seg input:checked + span { background: var(--accent); color: var(--surface); font-weight: 600 }
+.results { display: grid; grid-template-columns: 1fr 1fr; gap: 16px }
+.big { background: var(--accent-soft); border-radius: 8px; padding: 16px }
+.big .v { font: 500 2rem/1.1 var(--mono); font-variant-numeric: tabular-nums; color: var(--accent) }
+.big .p { font: .9rem var(--mono); color: var(--muted); margin-top: 4px }
+.rule { font: .85rem var(--mono); color: var(--muted); margin: 0 }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px }
+.stat { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 4px }
+.stat .v { font: 500 1.1rem var(--mono); font-variant-numeric: tabular-nums }
+.pill { display: inline-block; font-size: .78rem; font-weight: 600; padding: 2px 9px; border-radius: 99px; justify-self: start }
+.ok { background: var(--ok-soft); color: var(--ok) } .ko { background: var(--ko-soft); color: var(--ko) }
+.verdict { padding: 12px 14px; border-radius: 8px; font-weight: 600 }
+.note { font-size: .82rem; color: var(--muted); margin: 0 }
+.tables { display: grid; grid-template-columns: 1fr 1fr; gap: 16px }
+@media (max-width: 700px) { .tables { grid-template-columns: 1fr } }
+.scroll { overflow-x: auto }
+table { border-collapse: collapse; width: 100%; font-size: .85rem }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line) }
+td { font-family: var(--mono); font-variant-numeric: tabular-nums }
+th { font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted) }
+tr.hit td { background: var(--accent-soft); color: var(--accent); font-weight: 500 }
+details summary { cursor: pointer; font-family: var(--display); font-weight: 600 }
+</style>
+
+<main>
+  <header>
+    <h1>Calculateur EMT – OIML R51</h1>
+    <p class="sub">Trieuses-étiqueteuses pondérales à fonctionnement automatique, catégorie X(x) — vérification initiale MID ou vérification périodique.</p>
+  </header>
+
+  <section class="panel" aria-label="Saisie">
+    <div class="inputs">
+      <div><label for="m">Quantité nominale (g)</label><input id="m" type="number" min="0.001" step="any" value="500"></div>
+      <div><label for="x">Classe</label>
+        <select id="x"><option value="0.1">X(0,1)</option><option value="0.2">X(0,2)</option><option value="0.5">X(0,5)</option>
+          <option value="1" selected>X(1)</option><option value="2">X(2)</option><option value="5">X(5)</option><option value="10">X(10)</option></select></div>
+    </div>
+    <div><span class="lbl">Type de contrôle</span>
+      <div class="seg" role="radiogroup">
+        <label><input type="radio" name="ctl" id="ctl-ini" value="initiale" checked><span>Vérification initiale (MID)</span></label>
+        <label><input type="radio" name="ctl" id="ctl-per" value="periodique"><span>Vérification périodique (en service)</span></label>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" aria-live="polite">
+    <h2 id="titre-res">Résultats</h2>
+    <div class="results">
+      <div class="big"><span class="lbl">Écart max. de chaque pesée / moyenne</span><div class="v" id="r-ecart">—</div><div class="p" id="r-ecart-p"></div></div>
+      <div class="big"><span class="lbl">Écart-type max. toléré</span><div class="v" id="r-sigma">—</div><div class="p" id="r-sigma-p"></div></div>
+    </div>
+    <p class="rule" id="r-regle"></p>
+  </section>
+
+  <section class="panel">
+    <h2>Essai sur une série de pesées</h2>
+    <p class="note">Collez les masses nettes relevées (g), séparées par des espaces, des retours à la ligne ou des points-virgules. Les valeurs préremplies sont un exemple.</p>
+    <div><label for="pesees">Pesées (g)</label>
+      <textarea id="pesees">501.2 499.8 500.4 502.1 498.9 500.6 501.5 499.3 500.0 500.9 499.6 501.8 500.2 498.7 500.5 501.1 499.9 500.3 500.8 499.4</textarea></div>
+    <div class="stats" id="stats"></div>
+    <div class="verdict" id="verdict" hidden></div>
+  </section>
+
+  <section class="panel">
+    <details>
+      <summary>Tableaux de référence – classe X(1)</summary>
+      <p class="note" style="margin-top:10px">Pour la classe X(x), multiplier les valeurs par x. La ligne surlignée correspond à la quantité saisie.</p>
+      <div class="tables" id="tables" style="margin-top:12px"></div>
+    </details>
+  </section>
+
+  <p class="note">Valeurs issues d'OIML R51-1 (2006) et de la directive 2014/32/UE (MID), annexe MI-006. À vérifier avec le texte réglementaire en vigueur avant toute décision de conformité.</p>
+</main>
+
+<script>
+const INF = Infinity;
+const B = [[0,50],[50,100],[100,200],[200,300],[300,500],[500,1000],[1000,10000],[10000,15000],[15000,INF]];
+const U = ["%","g","%","g","%","g","%","g","%"];
+const T = {
+  ecart:  { initiale: [7.2,3.6,3.6,7.2,2.4,12,1.2,120,0.8], periodique: [9,4.5,4.5,9,3,15,1.5,150,1] },
+  sigma:  { initiale: [0.48,0.24,0.24,0.48,0.16,0.8,0.08,8,0.053], periodique: [0.6,0.3,0.3,0.6,0.2,1.0,0.1,10,0.067] }
+};
+const LIB = { initiale: "Vérification initiale (MID)", periodique: "Vérification périodique" };
+const $ = id => document.getElementById(id);
+const fr = (v, d = 4) => Number(v.toPrecision(d)).toLocaleString("fr-FR", { maximumFractionDigits: 6 });
+const tranche = m => B.findIndex(([a, b]) => m > a && m <= b);
+
+function emt(kind, ctl, m, x) {
+  const i = tranche(m), v = T[kind][ctl][i], u = U[i];
+  const g = u === "%" ? m * v / 100 * x : v * x;
+  const regle = u === "%" ? `${fr(v)} % × ${fr(x)}` : `${fr(v)} g × ${fr(x)}`;
+  return { i, g, regle };
+}
+
+function render() {
+  const m = parseFloat($("m").value), x = parseFloat($("x").value);
+  const ctl = document.querySelector('input[name=ctl]:checked').value;
+  if (!(m > 0)) { $("r-ecart").textContent = "—"; $("r-sigma").textContent = "—"; $("r-regle").textContent = "Saisissez une quantité nominale supérieure à 0 g."; return; }
+  const e = emt("ecart", ctl, m, x), s = emt("sigma", ctl, m, x);
+  const [a, b] = B[e.i];
+  $("titre-res").textContent = `Résultats — ${fr(m)} g, X(${fr(x)}), ${LIB[ctl]}`;
+  $("r-ecart").textContent = `± ${fr(e.g)} g`;
+  $("r-ecart-p").textContent = `${fr(e.g / m * 100, 3)} % de la quantité nominale`;
+  $("r-sigma").textContent = `${fr(s.g)} g`;
+  $("r-sigma-p").textContent = `${fr(s.g / m * 100, 3)} % de la quantité nominale`;
+  $("r-regle").textContent = `Tranche ${fr(a)} g < m ≤ ${b === INF ? "∞" : fr(b) + " g"} · écart : ${e.regle} · écart-type : ${s.regle}`;
+  essai(e.g, s.g);
+  tables(e.i);
+}
+
+function essai(emtE, emtS) {
+  const vals = $("pesees").value.replace(/,/g, ".").split(/[\s;]+/).map(Number).filter(v => v > 0 && isFinite(v));
+  const st = $("stats"), vd = $("verdict");
+  if (vals.length < 2) { st.innerHTML = '<p class="note">Saisissez au moins 2 pesées.</p>'; vd.hidden = true; return; }
+  const n = vals.length, moy = vals.reduce((a, b) => a + b, 0) / n;
+  const sd = Math.sqrt(vals.reduce((a, v) => a + (v - moy) ** 2, 0) / (n - 1));
+  const maxDev = Math.max(...vals.map(v => Math.abs(v - moy)));
+  const hors = vals.filter(v => Math.abs(v - moy) > emtE).length;
+  const okE = hors === 0, okS = sd <= emtS;
+  const pill = ok => `<span class="pill ${ok ? "ok" : "ko"}">${ok ? "Conforme" : "Non conforme"}</span>`;
+  st.innerHTML = `
+    <div class="stat"><span class="lbl">Nombre</span><span class="v">${n}</span></div>
+    <div class="stat"><span class="lbl">Moyenne</span><span class="v">${fr(moy, 6)} g</span></div>
+    <div class="stat"><span class="lbl">Écart max. / moyenne</span><span class="v">${fr(maxDev)} g</span>${pill(okE)}</div>
+    <div class="stat"><span class="lbl">Écart-type (n−1)</span><span class="v">${fr(sd)} g</span>${pill(okS)}</div>`;
+  vd.hidden = false;
+  vd.className = "verdict " + (okE && okS ? "ok" : "ko");
+  vd.textContent = okE && okS
+    ? `Série conforme : toutes les pesées sont à ± ${fr(emtE)} g de la moyenne et l'écart-type est ≤ ${fr(emtS)} g.`
+    : `Série non conforme : ${hors} pesée(s) hors ± ${fr(emtE)} g${okS ? "" : `, écart-type ${fr(sd)} g > ${fr(emtS)} g`}.`;
+}
+
+function tables(hit) {
+  const mk = (kind, titre) => {
+    const rows = B.map(([a, b], i) => `<tr class="${i === hit ? "hit" : ""}"><td>${fr(a)} &lt; m ≤ ${b === INF ? "∞" : fr(b)}</td>
+      <td>${fr(T[kind].initiale[i])} ${U[i]}</td><td>${fr(T[kind].periodique[i])} ${U[i]}</td></tr>`).join("");
+    return `<div class="scroll"><span class="lbl">${titre}</span><table><thead><tr><th>m (g)</th><th>Initiale</th><th>Périodique</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  };
+  $("tables").innerHTML = mk("ecart", "Écart max. / moyenne") + mk("sigma", "Écart-type max.");
+}
+
+["m", "x", "pesees", "ctl-ini", "ctl-per"].forEach(id => $(id).addEventListener("input", render));
+["ctl-ini", "ctl-per"].forEach(id => $(id).addEventListener("change", render));
+render();
+</script>
